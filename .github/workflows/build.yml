@@ -1,3 +1,4 @@
+name: Build Android APK 
 - name: Generate Debug Keystore
         run: |
           keytool -genkeypair -v \
