@@ -1,11 +1,75 @@
-name: Build Android APK 
-        run: |
-          keytool -genkeypair -v \
-            -keystore extracted/debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+name: NEXORA AI APK Builder
+
+on:
+workflow_dispatch:
+push:
+paths:
+- '.github/workflows/build.yml'
+
+permissions:
+contents: read
+
+jobs:
+android-build:
+name: Build NEXORA APK
+runs-on: ubuntu-latest
+
+steps:
+  - name: Download Repository
+    uses: actions/checkout@v5
+
+  - name: Setup Java 17
+    uses: actions/setup-java@v5
+    with:
+      distribution: temurin
+      java-version: '17'
+
+  - name: Find and Extract ZIP
+    shell: bash
+    run: |
+      set -e
+      ZIP=$(find . -maxdepth 2 -type f -iname "*.zip" | head -n 1)
+      if [ -z "$ZIP" ]; then
+        echo "ERROR: Project ZIP not found"
+        exit 1
+      fi
+      mkdir -p extracted
+      unzip -q "$ZIP" -d extracted
+      echo "Project extracted successfully"
+
+  - name: Find Android Project
+    shell: bash
+    run: |
+      set -e
+      FILE=$(find extracted -type f -name gradlew | head -n 1)
+      if [ -z "$FILE" ]; then
+        echo "ERROR: gradlew not found in ZIP"
+        exit 1
+      fi
+      DIR=$(dirname "$FILE")
+      echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+      sed -i 's/\r$//' "$FILE"
+      chmod +x "$FILE"
+      echo "Found project at $DIR"
+
+  - name: Build Debug APK
+    shell: bash
+    run: |
+      set -e
+      cd "$PROJECT_DIR"
+      ./gradlew assembleDebug --no-daemon --stacktrace
+
+  - name: Save APK
+    shell: bash
+    run: |
+      set -e
+      mkdir -p output
+      find extracted -type f -path "*/build/outputs/apk/debug/*.apk" -exec cp {} output/ \;
+      test -n "$(find output -name '*.apk' -print -quit)"
+
+  - name: Upload APK Artifact
+    uses: actions/upload-artifact@v4
+    with:
+      name: NEXORA-AI-APK
+      path: output/*.apk
+      if-no-files-found: error
